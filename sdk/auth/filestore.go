@@ -329,6 +329,7 @@ func (s *FileTokenStore) readAuthFiles(path, baseDir string) ([]*cliproxyauth.Au
 					}
 					auth.Metadata["disabled"] = true
 				}
+				cliproxyauth.RestorePersistedTOSState(auth)
 				if _, hasList := metadata["proxy_urls"]; hasList || (len(auth.ProxyURLs) == 0 && strings.TrimSpace(auth.ProxyURL) == "") {
 					cliproxyauth.ApplyProxyMetadata(auth, metadata)
 				}
@@ -389,6 +390,7 @@ func (s *FileTokenStore) readAuthFiles(path, baseDir string) ([]*cliproxyauth.Au
 		LastRefreshedAt:  time.Time{},
 		NextRefreshAfter: time.Time{},
 	}
+	cliproxyauth.RestorePersistedTOSState(auth)
 	cliproxyauth.ApplyProxyMetadata(auth, metadata)
 	if email, ok := metadata["email"].(string); ok && email != "" {
 		auth.Attributes["email"] = email

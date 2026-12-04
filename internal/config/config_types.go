@@ -340,6 +340,11 @@ type AntigravityConfig struct {
 	// for Antigravity credentials suspended with 403 TOS_VIOLATION. Defaults to
 	// false to preserve existing self-healing refresh behavior.
 	SkipRefreshOnTOSViolation bool `yaml:"skip-refresh-on-tos-violation,omitempty" json:"skip-refresh-on-tos-violation,omitempty"`
+
+	// QuarantineOnTOS moves a file-backed Antigravity credential into
+	// <authDir>/quarantine/ after a durable TOS_VIOLATION persist so the watcher
+	// stops loading it. Defaults to true when unset.
+	QuarantineOnTOS *bool `yaml:"quarantine-on-tos,omitempty" json:"quarantine-on-tos,omitempty"`
 }
 
 // AntigravityConnectionPoolConfig controls upstream HTTP/1.1 connection pooling behavior for Antigravity.

@@ -2445,7 +2445,9 @@ func (m *Manager) persistRefreshedTOSViolation(ctx context.Context, id string, b
 		}
 		// Ordinary persistence failures remain non-fatal, but never silent.
 		log.WithFields(log.Fields{"auth_id": authID, "credential": authID, "provider": provider}).Warnf("failed to persist refreshed TOS violation for auth %s (%s): %s", provider, authID, diag)
+		return
 	}
+	m.quarantineTOSAuthFile(current)
 }
 
 // persistRefreshedClaudeAccountOnHold durably saves Claude account_on_hold

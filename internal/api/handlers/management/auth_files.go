@@ -692,6 +692,16 @@ func (h *Handler) buildAuthFileEntryLocked(auth *coreauth.Auth, quota authFileQu
 		name = auth.ID
 	}
 	unavailable, status, statusMessage, nextRetryAfter := reconcileAuthFileCooldownState(auth, time.Now().UTC())
+	tosViolation := coreauth.HasAntigravityTOSViolation(auth) ||
+		strings.EqualFold(strings.TrimSpace(statusMessage), "tos_violation") ||
+		antigravity.IsTOSViolationReason(authFileMetadataString(auth, "disabled_reason"))
+	if tosViolation {
+		if strings.TrimSpace(statusMessage) == "" {
+			statusMessage = "tos_violation"
+		}
+		status = coreauth.StatusDisabled
+		unavailable = true
+	}
 	entry := gin.H{
 		"id":             auth.ID,
 		"auth_index":     auth.Index,
@@ -701,7 +711,7 @@ func (h *Handler) buildAuthFileEntryLocked(auth *coreauth.Auth, quota authFileQu
 		"label":          auth.Label,
 		"status":         status,
 		"status_message": statusMessage,
-		"disabled":       auth.Disabled,
+		"disabled":       auth.Disabled || tosViolation,
 		"unavailable":    unavailable,
 		"runtime_only":   runtimeOnly,
 		"source":         "memory",
@@ -710,15 +720,22 @@ func (h *Handler) buildAuthFileEntryLocked(auth *coreauth.Auth, quota authFileQu
 	entry["success"] = auth.Success
 	entry["failed"] = auth.Failed
 	entry["recent_requests"] = auth.RecentRequestsSnapshot(time.Now())
-	entry["quota"] = quotaObservationPayloadForProvider(auth.Provider, auth.Quota)
-	if modelQuotas := modelQuotaObservationPayload(auth.Provider, auth.ModelStates); len(modelQuotas) > 0 {
-		entry["model_quotas"] = modelQuotas
-	}
-	if pluginID := quota.pluginIDs[strings.ToLower(strings.TrimSpace(auth.Provider))]; pluginID != "" {
-		entry["supports_quota"] = true
-		entry["quota_provider"] = auth.Provider
-		if quota.v8 {
-			entry["quota_plugin_id"] = pluginID
+	if tosViolation {
+		// Banned credentials must not advertise residual quota watermarks.
+		entry["tos_violation"] = true
+		entry["disabled_reason"] = "TOS_VIOLATION"
+		entry["quota"] = quotaObservationPayload(coreauth.QuotaState{})
+	} else {
+		entry["quota"] = quotaObservationPayloadForProvider(auth.Provider, auth.Quota)
+		if modelQuotas := modelQuotaObservationPayload(auth.Provider, auth.ModelStates); len(modelQuotas) > 0 {
+			entry["model_quotas"] = modelQuotas
+		}
+		if pluginID := quota.pluginIDs[strings.ToLower(strings.TrimSpace(auth.Provider))]; pluginID != "" {
+			entry["supports_quota"] = true
+			entry["quota_provider"] = auth.Provider
+			if quota.v8 {
+				entry["quota_plugin_id"] = pluginID
+			}
 		}
 	}
 	// Surface a TOS appeal link for operator action when the credential was
@@ -730,6 +747,12 @@ func (h *Handler) buildAuthFileEntryLocked(auth *coreauth.Auth, quota authFileQu
 		}
 		if appealText, ok := auth.Metadata["tos_appeal_url_text"].(string); ok && strings.TrimSpace(appealText) != "" {
 			entry["tos_appeal_url_text"] = strings.TrimSpace(appealText)
+		}
+		if quarantined, ok := auth.Metadata["quarantined"].(bool); ok && quarantined {
+			entry["quarantined"] = true
+		}
+		if qPath, ok := auth.Metadata["quarantine_path"].(string); ok && strings.TrimSpace(qPath) != "" {
+			entry["quarantine_path"] = strings.TrimSpace(qPath)
 		}
 	}
 	// Declarative quota_probe is only executed by the v0 quota/fetch route.
@@ -1126,6 +1149,22 @@ func extractCodexIDTokenClaims(auth *coreauth.Auth) gin.H {
 		return nil
 	}
 	return result
+}
+
+func authFileMetadataString(auth *coreauth.Auth, key string) string {
+	if auth == nil || auth.Metadata == nil || strings.TrimSpace(key) == "" {
+		return ""
+	}
+	value, ok := auth.Metadata[key]
+	if !ok || value == nil {
+		return ""
+	}
+	switch typed := value.(type) {
+	case string:
+		return strings.TrimSpace(typed)
+	default:
+		return strings.TrimSpace(fmt.Sprint(typed))
+	}
 }
 
 func authEmail(auth *coreauth.Auth) string {

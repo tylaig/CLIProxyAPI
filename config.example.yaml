@@ -1371,6 +1371,8 @@ oauth:
       # skip-refresh-on-tos-violation: false # optional: when true, skip periodic background OAuth /token refresh for Antigravity
                                              # credentials suspended with 403 TOS_VIOLATION to avoid flagged accounts refreshing over shared proxy IPs
                                              # (default false preserves self-healing refresh; explicit manual force-refresh still works)
+      # quarantine-on-tos: true              # optional: after a durable TOS_VIOLATION persist, move the authfile into <authDir>/quarantine/
+                                             # so the watcher stops loading it (default true when unset; set false to keep the file in place)
       # refresh-mode: proactive                 # lazy refreshes on demand instead of in the background
       # refresh-lead: 5m                        # optional lead before token expiry
       # gzip-request-min-bytes: -1              # -1 disables compression; 0 considers every generation body

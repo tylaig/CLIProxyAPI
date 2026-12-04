@@ -98,6 +98,8 @@ func TestAntigravityTOSViolationFilestoreReloadPreservesSkipAndClearsOnReenable(
 	m1 := coreauth.NewManager(store1, nil, nil)
 	cfgOn := &internalconfig.Config{}
 	cfgOn.Antigravity.SkipRefreshOnTOSViolation = true
+	quarantineOff := false
+	cfgOn.Antigravity.QuarantineOnTOS = &quarantineOff
 	m1.SetConfigSnapshot(cfgOn)
 	if errLoad := m1.Load(ctx); errLoad != nil {
 		t.Fatalf("m1.Load() error = %v", errLoad)
@@ -147,8 +149,11 @@ func TestAntigravityTOSViolationFilestoreReloadPreservesSkipAndClearsOnReenable(
 	if !reloadedTOS.Disabled || reloadedTOS.Status != coreauth.StatusDisabled {
 		t.Fatalf("reloaded TOS auth disabled=%v status=%q, want disabled", reloadedTOS.Disabled, reloadedTOS.Status)
 	}
-	if reloadedTOS.StatusMessage != "" || reloadedTOS.LastError != nil {
-		t.Fatalf("expected filestore reload to drop transient status/error, got statusMessage=%q lastError=%#v", reloadedTOS.StatusMessage, reloadedTOS.LastError)
+	if reloadedTOS.StatusMessage != "tos_violation" {
+		t.Fatalf("reloaded StatusMessage = %q, want tos_violation from persisted disabled_reason", reloadedTOS.StatusMessage)
+	}
+	if reloadedTOS.LastError != nil {
+		t.Fatalf("expected filestore reload to drop transient LastError, got %#v", reloadedTOS.LastError)
 	}
 
 	stopAutoRefresh := func(m *coreauth.Manager, cancel context.CancelFunc) {

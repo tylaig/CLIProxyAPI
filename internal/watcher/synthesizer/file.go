@@ -211,6 +211,7 @@ func synthesizeFileAuths(ctx *SynthesisContext, fullPath string, data []byte) ([
 					}
 					auth.Metadata["disabled"] = true
 				}
+				coreauth.RestorePersistedTOSState(auth)
 				if _, hasList := metadata["proxy_urls"]; hasList || (len(auth.ProxyURLs) == 0 && strings.TrimSpace(auth.ProxyURL) == "") {
 					coreauth.ApplyProxyMetadata(auth, metadata)
 				}
@@ -285,6 +286,7 @@ func synthesizeFileAuths(ctx *SynthesisContext, fullPath string, data []byte) ([
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
+	coreauth.RestorePersistedTOSState(a)
 	coreauth.ApplyProxyMetadata(a, metadata)
 	// Read priority from auth file.
 	coreauth.ApplyAuthPriorityMetadata(a, metadata)

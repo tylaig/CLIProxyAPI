@@ -2999,14 +2999,17 @@ func (m *Manager) markResult(ctx context.Context, result Result) bool {
 		auth.Generation++
 		auth.UpdatedAt = now
 
-		if !result.SkipQuotaObservation {
+		if !result.SkipQuotaObservation && !isTOSViolationResultError(result.Error) {
 			auth.Quota.ObserveResponseHeadersForProvider(result.Provider, responseHeaders, now)
 			if modelState != nil {
 				modelState.Quota.ObserveResponseHeadersForProvider(result.Provider, responseHeaders, now)
 			}
 		}
 
-		_ = m.persistLocked(ctx, auth)
+		errPersist := m.persistLocked(ctx, auth)
+		if errPersist == nil && isTOSViolationResultError(result.Error) {
+			m.quarantineTOSAuthFile(auth)
+		}
 		authSnapshot = auth.Clone()
 		if trackCooldownState {
 			cooldownRecordsAfter := m.cooldownStateRecordsForAuthLocked(auth, now)
@@ -5123,6 +5126,8 @@ func (m *Manager) rescheduleAntigravityRefreshLoop() {
 // persistTOSViolationMetadata persists an explicit disabled_reason=TOS_VIOLATION
 // marker on the credential record so process restarts preserve TOS state even
 // when Google omits appeal_url metadata, and copies any appeal metadata from err.
+// Residual quota observations are cleared so operators do not see a banned
+// credential as still having usable capacity.
 func persistTOSViolationMetadata(auth *Auth, err *Error) {
 	if auth == nil {
 		return
@@ -5131,6 +5136,8 @@ func persistTOSViolationMetadata(auth *Auth, err *Error) {
 		auth.Metadata = make(map[string]any)
 	}
 	auth.Metadata[antigravityTOSDisabledReasonKey] = antigravityTOSDisabledReason
+	auth.Metadata[antigravityTOSViolationMetaKey] = true
+	clearResidualQuotaForTOS(auth)
 	if err == nil || len(err.Metadata) == 0 {
 		return
 	}

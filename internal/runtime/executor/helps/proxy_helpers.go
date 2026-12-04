@@ -644,7 +644,7 @@ func effectiveProxyURL(ctx context.Context, cfg *config.Config, auth *cliproxyau
 		return proxyURL
 	}
 	if auth != nil {
-		if proxyURL := strings.TrimSpace(auth.ProxyURL); proxyURL != "" {
+		if proxyURL := cliproxyauth.SelectProxyURL(auth); proxyURL != "" {
 			return proxyURL
 		}
 	}

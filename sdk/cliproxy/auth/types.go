@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -86,7 +87,11 @@ type Auth struct {
 	// Unavailable flags transient provider unavailability (e.g. quota exceeded).
 	Unavailable bool `json:"unavailable"`
 	// ProxyURL overrides the global proxy setting for this auth if provided.
+	// When ProxyURLs is set, ProxyURL mirrors the first entry for legacy callers.
 	ProxyURL string `json:"proxy_url,omitempty"`
+	// ProxyURLs is an optional per-auth proxy pool. Requests for this credential
+	// round-robin across the list. When non-empty it takes precedence over ProxyURL.
+	ProxyURLs []string `json:"proxy_urls,omitempty"`
 	// ProxyConnectionPool carries the connection-pool block of this api-key
 	// credential. Nil means no pooling, which is the default. Pools are per
 	// credential, so an override here never shares connections with another auth.
@@ -549,6 +554,9 @@ func (a *Auth) Clone() *Auth {
 	if a.ProxyConnectionPool != nil {
 		copyAuth.ProxyConnectionPool = a.ProxyConnectionPool.Clone()
 	}
+	if a.ProxyURLs != nil {
+		copyAuth.ProxyURLs = append([]string(nil), a.ProxyURLs...)
+	}
 	if a.Metadata != nil {
 		copyAuth.Metadata = cloneMetadataMap(a.Metadata)
 	}
@@ -835,10 +843,14 @@ func (a *Auth) ProxyInfo() string {
 	if a == nil {
 		return ""
 	}
-	proxyStr := strings.TrimSpace(a.ProxyURL)
-	if proxyStr == "" {
+	urls := a.EffectiveProxyURLs()
+	if len(urls) == 0 {
 		return ""
 	}
+	if len(urls) > 1 {
+		return fmt.Sprintf("via %d proxies", len(urls))
+	}
+	proxyStr := urls[0]
 	if idx := strings.Index(proxyStr, "://"); idx > 0 {
 		return "via " + proxyStr[:idx] + " proxy"
 	}

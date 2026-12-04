@@ -28,11 +28,23 @@ func BuildAuthChangeDetails(oldAuth, newAuth *coreauth.Auth) []string {
 		changes = append(changes, fmt.Sprintf("prefix: %s -> %s", oldPrefix, newPrefix))
 	}
 
-	// Compare proxy_url (redacted)
-	oldProxy := strings.TrimSpace(oldAuth.ProxyURL)
-	newProxy := strings.TrimSpace(newAuth.ProxyURL)
-	if oldProxy != newProxy {
-		changes = append(changes, fmt.Sprintf("proxy_url: %s -> %s", formatProxyURL(oldProxy), formatProxyURL(newProxy)))
+	// Compare proxy pool (redacted); prefer proxy_urls when present.
+	oldProxies := oldAuth.EffectiveProxyURLs()
+	newProxies := newAuth.EffectiveProxyURLs()
+	if !proxyURLListsEqual(oldProxies, newProxies) {
+		if len(oldProxies) <= 1 && len(newProxies) <= 1 {
+			oldProxy := ""
+			newProxy := ""
+			if len(oldProxies) == 1 {
+				oldProxy = oldProxies[0]
+			}
+			if len(newProxies) == 1 {
+				newProxy = newProxies[0]
+			}
+			changes = append(changes, fmt.Sprintf("proxy_url: %s -> %s", formatProxyURL(oldProxy), formatProxyURL(newProxy)))
+		} else {
+			changes = append(changes, fmt.Sprintf("proxy_urls: %s -> %s", formatProxyURLList(oldProxies), formatProxyURLList(newProxies)))
+		}
 	}
 
 	// Compare disabled
@@ -41,4 +53,27 @@ func BuildAuthChangeDetails(oldAuth, newAuth *coreauth.Auth) []string {
 	}
 
 	return changes
+}
+
+func proxyURLListsEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if strings.TrimSpace(a[i]) != strings.TrimSpace(b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func formatProxyURLList(urls []string) string {
+	if len(urls) == 0 {
+		return "<empty>"
+	}
+	parts := make([]string, 0, len(urls))
+	for _, u := range urls {
+		parts = append(parts, formatProxyURL(u))
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
 }

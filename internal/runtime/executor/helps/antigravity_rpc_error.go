@@ -873,9 +873,11 @@ func IsAntigravityBackendPermissionDenied(statusCode int, body []byte) bool {
 // and logs a Warn entry at most once per category whenever sybillVerdicts,
 // introspectionVerdicts, or embeddingVerdicts reports VIOLATIVE.
 // The payload slice is never mutated.
-func ObserveAntigravitySafetySignals(authID string, payload []byte) {
+// Returns true when any VIOLATIVE signal was observed so callers can hard-stop
+// the credential before a full TOS_VIOLATION ban.
+func ObserveAntigravitySafetySignals(authID string, payload []byte) bool {
 	if len(payload) == 0 || (!bytes.Contains(payload, []byte("safetySignals")) && !bytes.Contains(payload, []byte("safety_signals"))) {
-		return
+		return false
 	}
 	loggedSybill := false
 	loggedIntrospection := false
@@ -896,7 +898,7 @@ func ObserveAntigravitySafetySignals(authID string, payload []byte) {
 				"signal":  "sybillVerdicts",
 				"verdict": "VIOLATIVE",
 				"auth_id": id,
-			}).Warnf("antigravity executor: safetySignals sybillVerdicts=VIOLATIVE auth=%s", id)
+			}).Warnf("antigravity executor: safetySignals sybillVerdicts=VIOLATIVE auth=%s — hard-stop credential", id)
 			loggedSybill = true
 		}
 		if !loggedIntrospection && (safetySignalHasViolativeVerdict(signals.Get("introspectionVerdicts")) || safetySignalHasViolativeVerdict(signals.Get("introspection_verdicts"))) {
@@ -904,7 +906,7 @@ func ObserveAntigravitySafetySignals(authID string, payload []byte) {
 				"signal":  "introspectionVerdicts",
 				"verdict": "VIOLATIVE",
 				"auth_id": id,
-			}).Warnf("antigravity executor: safetySignals introspectionVerdicts=VIOLATIVE auth=%s", id)
+			}).Warnf("antigravity executor: safetySignals introspectionVerdicts=VIOLATIVE auth=%s — hard-stop credential", id)
 			loggedIntrospection = true
 		}
 		if !loggedEmbedding && (safetySignalHasViolativeVerdict(signals.Get("embeddingVerdicts")) || safetySignalHasViolativeVerdict(signals.Get("embedding_verdicts"))) {
@@ -912,8 +914,9 @@ func ObserveAntigravitySafetySignals(authID string, payload []byte) {
 				"signal":  "embeddingVerdicts",
 				"verdict": "VIOLATIVE",
 				"auth_id": id,
-			}).Warnf("antigravity executor: safetySignals embeddingVerdicts=VIOLATIVE auth=%s", id)
+			}).Warnf("antigravity executor: safetySignals embeddingVerdicts=VIOLATIVE auth=%s — hard-stop credential", id)
 			loggedEmbedding = true
 		}
 	}
+	return loggedSybill || loggedIntrospection || loggedEmbedding
 }

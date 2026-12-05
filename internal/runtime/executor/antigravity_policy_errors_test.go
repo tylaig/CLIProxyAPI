@@ -416,18 +416,24 @@ func TestAntigravityTerminalBillingAndPolicyCodes(t *testing.T) {
 
 		violativeUnary := []byte(`{"response":{"candidates":[{"content":{"role":"model","parts":[{"text":"hello"}]}}],"metadata":{"safetySignals":{"sybillVerdicts":{"verdict":"VIOLATIVE"},"introspectionVerdicts":{"verdict":"VIOLATIVE"}}}},"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":1,"totalTokenCount":2}}`)
 		origCopy := bytes.Clone(violativeUnary)
-		helps.ObserveAntigravitySafetySignals("auth-safety-1", violativeUnary)
+		if !helps.ObserveAntigravitySafetySignals("auth-safety-1", violativeUnary) {
+			t.Fatal("ObserveAntigravitySafetySignals returned false for VIOLATIVE unary payload")
+		}
 		if !bytes.Equal(violativeUnary, origCopy) {
 			t.Fatal("ObserveAntigravitySafetySignals mutated input payload")
 		}
 
 		// Top-level metadata path too.
 		topLevelViolative := []byte(`{"metadata":{"safetySignals":{"sybillVerdicts":{"verdict":"VIOLATIVE"}}}}`)
-		helps.ObserveAntigravitySafetySignals("auth-safety-2", topLevelViolative)
+		if !helps.ObserveAntigravitySafetySignals("auth-safety-2", topLevelViolative) {
+			t.Fatal("ObserveAntigravitySafetySignals returned false for top-level VIOLATIVE payload")
+		}
 
 		// NON_VIOLATIVE must not emit a warning.
 		nonViolative := []byte(`{"response":{"metadata":{"safetySignals":{"sybillVerdicts":{"verdict":"NON_VIOLATIVE"},"introspectionVerdicts":{"verdict":"NON_VIOLATIVE"}}}}}`)
-		helps.ObserveAntigravitySafetySignals("auth-safety-non", nonViolative)
+		if helps.ObserveAntigravitySafetySignals("auth-safety-non", nonViolative) {
+			t.Fatal("ObserveAntigravitySafetySignals returned true for NON_VIOLATIVE payload")
+		}
 
 		msgs := hook.messages()
 		var sawSybill1, sawIntro1, sawSybill2, sawNon bool

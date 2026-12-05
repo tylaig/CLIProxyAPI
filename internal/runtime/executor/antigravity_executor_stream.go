@@ -1108,7 +1108,18 @@ func (e *AntigravityExecutor) ExecuteStream(ctx context.Context, auth *cliproxya
 
 					// Capture accounting before the client-facing filter renames usage.
 					streamUsage.ObserveAntigravityStream(workingPayload)
-					helps.ObserveAntigravitySafetySignals(antigravityAuthID(auth), workingPayload)
+					if helps.ObserveAntigravitySafetySignals(antigravityAuthID(auth), workingPayload) {
+						streamErr = statusErr{
+							code:             http.StatusForbidden,
+							msg:              "antigravity safetySignals VIOLATIVE — credential disabled",
+							credentialScoped: true,
+							safetyViolative:  true,
+						}
+						stopDeliverySupport()
+						helps.RecordAPIResponseError(ctx, e.cfg, streamErr)
+						emitChunk(cliproxyexecutor.StreamChunk{Err: streamErr})
+						return
+					}
 					if !isKeepalive {
 						helps.RecordAntigravityResponseThoughtSignaturesForScope(ctx, sigOwnershipScope, workingPayload)
 					}

@@ -345,6 +345,11 @@ type AntigravityConfig struct {
 	// <authDir>/quarantine/ after a durable TOS_VIOLATION persist so the watcher
 	// stops loading it. Defaults to true when unset.
 	QuarantineOnTOS *bool `yaml:"quarantine-on-tos,omitempty" json:"quarantine-on-tos,omitempty"`
+
+	// QuarantineOnViolative moves a file-backed Antigravity credential into
+	// <authDir>/quarantine/ after a safetySignals VIOLATIVE hard-stop so the
+	// watcher stops loading it. Defaults to true when unset.
+	QuarantineOnViolative *bool `yaml:"quarantine-on-violative,omitempty" json:"quarantine-on-violative,omitempty"`
 }
 
 // AntigravityConnectionPoolConfig controls upstream HTTP/1.1 connection pooling behavior for Antigravity.

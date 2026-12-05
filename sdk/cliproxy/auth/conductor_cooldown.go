@@ -2459,6 +2459,11 @@ func (m *Manager) markResult(ctx context.Context, result Result) bool {
 						state.Unavailable = true
 						state.Status = StatusDisabled
 						state.StatusMessage = "tos_violation"
+					} else if isSafetyViolativeResultError(result.Error) {
+						state.NextRetryAfter = time.Time{}
+						state.Unavailable = true
+						state.Status = StatusDisabled
+						state.StatusMessage = "safety_violative"
 					} else {
 						switch statusCode {
 						case 401, 402, 403:
@@ -2836,6 +2841,13 @@ func (m *Manager) markResult(ctx context.Context, result Result) bool {
 						auth.Unavailable = true
 						auth.NextRetryAfter = time.Time{}
 						persistTOSViolationMetadata(auth, result.Error)
+					} else if isSafetyViolativeResultError(result.Error) {
+						auth.StatusMessage = "safety_violative"
+						auth.Status = StatusDisabled
+						auth.Disabled = true
+						auth.Unavailable = true
+						auth.NextRetryAfter = time.Time{}
+						persistSafetyViolativeMetadata(auth, result.Error)
 					} else {
 						auth.Status = StatusError
 					}
@@ -2999,7 +3011,7 @@ func (m *Manager) markResult(ctx context.Context, result Result) bool {
 		auth.Generation++
 		auth.UpdatedAt = now
 
-		if !result.SkipQuotaObservation && !isTOSViolationResultError(result.Error) {
+		if !result.SkipQuotaObservation && !isTOSViolationResultError(result.Error) && !isSafetyViolativeResultError(result.Error) {
 			auth.Quota.ObserveResponseHeadersForProvider(result.Provider, responseHeaders, now)
 			if modelState != nil {
 				modelState.Quota.ObserveResponseHeadersForProvider(result.Provider, responseHeaders, now)
@@ -3009,6 +3021,9 @@ func (m *Manager) markResult(ctx context.Context, result Result) bool {
 		errPersist := m.persistLocked(ctx, auth)
 		if errPersist == nil && isTOSViolationResultError(result.Error) {
 			m.quarantineTOSAuthFile(auth)
+		}
+		if errPersist == nil && isSafetyViolativeResultError(result.Error) {
+			m.quarantineViolativeAuthFile(auth)
 		}
 		authSnapshot = auth.Clone()
 		if trackCooldownState {
@@ -4936,6 +4951,14 @@ func isTOSViolationResultError(err *Error) bool {
 		strings.EqualFold(strings.TrimSpace(err.Code), "tos_violation")
 }
 
+func isSafetyViolativeResultError(err *Error) bool {
+	if err == nil {
+		return false
+	}
+	return statusCodeFromResult(err) == http.StatusForbidden &&
+		strings.EqualFold(strings.TrimSpace(err.Code), "safety_violative")
+}
+
 type antigravityRefreshPolicy struct{ mode, lead string }
 
 func antigravityRefreshSettings(cfg *internalconfig.Config) antigravityRefreshPolicy {
@@ -4966,11 +4989,13 @@ func (m *Manager) skipAntigravityTOSRefresh() bool {
 }
 
 const (
-	antigravityTOSDisabledReasonKey = "disabled_reason"
-	antigravityTOSDisabledReason    = "TOS_VIOLATION"
-	antigravityTOSViolationMetaKey  = "tos_violation"
-	antigravityTOSAppealURLMetaKey  = "tos_appeal_url"
-	antigravityTOSAppealTextMetaKey = "tos_appeal_url_text"
+	antigravityTOSDisabledReasonKey     = "disabled_reason"
+	antigravityTOSDisabledReason        = "TOS_VIOLATION"
+	antigravitySafetyViolativeReason    = "SAFETY_VIOLATIVE"
+	antigravityTOSViolationMetaKey      = "tos_violation"
+	antigravitySafetyViolativeMetaKey   = "safety_violative"
+	antigravityTOSAppealURLMetaKey      = "tos_appeal_url"
+	antigravityTOSAppealTextMetaKey     = "tos_appeal_url_text"
 )
 
 func authMetadataBool(auth *Auth, key string) bool {
@@ -5094,11 +5119,51 @@ func hasAntigravityTOSViolation(auth *Auth) bool {
 	return false
 }
 
+func hasAntigravitySafetyViolative(auth *Auth) bool {
+	if auth == nil || !strings.EqualFold(strings.TrimSpace(auth.Provider), "antigravity") {
+		return false
+	}
+	isDisabled := auth.Disabled || auth.Status == StatusDisabled
+	if !isDisabled && auth.Status == StatusActive {
+		return false
+	}
+	if strings.EqualFold(authMetadataString(auth, antigravityTOSDisabledReasonKey), antigravitySafetyViolativeReason) ||
+		authMetadataBool(auth, antigravitySafetyViolativeMetaKey) {
+		return true
+	}
+	if auth.LastError != nil && isSafetyViolativeResultError(auth.LastError) {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(auth.StatusMessage), "safety_violative")
+}
+
 func (m *Manager) shouldSkipAntigravityTOSRefresh(auth *Auth) bool {
 	if !m.skipAntigravityTOSRefresh() {
 		return false
 	}
-	return hasAntigravityTOSViolation(auth)
+	return hasAntigravityTOSViolation(auth) || hasAntigravitySafetyViolative(auth)
+}
+
+// persistSafetyViolativeMetadata marks the credential as disabled after a
+// safetySignals VIOLATIVE hard-stop so restarts preserve the preempt state.
+func persistSafetyViolativeMetadata(auth *Auth, err *Error) {
+	if auth == nil {
+		return
+	}
+	if auth.Metadata == nil {
+		auth.Metadata = make(map[string]any)
+	}
+	auth.Metadata[antigravityTOSDisabledReasonKey] = antigravitySafetyViolativeReason
+	auth.Metadata[antigravitySafetyViolativeMetaKey] = true
+	clearResidualQuotaForTOS(auth)
+	if err == nil || len(err.Metadata) == 0 {
+		return
+	}
+	for key, value := range err.Metadata {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			auth.Metadata[key] = trimmed
+		}
+	}
 }
 
 func (m *Manager) rescheduleAntigravityRefreshLoop() {
@@ -5159,7 +5224,11 @@ func clearTOSViolationMetadata(auth *Auth) bool {
 		delete(auth.Metadata, antigravityTOSDisabledReasonKey)
 		changed = true
 	}
-	for _, key := range []string{antigravityTOSViolationMetaKey, antigravityTOSAppealURLMetaKey, antigravityTOSAppealTextMetaKey} {
+	if strings.EqualFold(authMetadataString(auth, antigravityTOSDisabledReasonKey), antigravitySafetyViolativeReason) {
+		delete(auth.Metadata, antigravityTOSDisabledReasonKey)
+		changed = true
+	}
+	for _, key := range []string{antigravityTOSViolationMetaKey, antigravitySafetyViolativeMetaKey, antigravityTOSAppealURLMetaKey, antigravityTOSAppealTextMetaKey} {
 		if _, exists := auth.Metadata[key]; exists {
 			delete(auth.Metadata, key)
 			changed = true
@@ -5626,6 +5695,14 @@ func applyAuthFailureState(auth *Auth, resultErr *Error, retryAfter *time.Durati
 		auth.NextRetryAfter = time.Time{}
 		auth.LastError = cloneError(resultErr)
 		persistTOSViolationMetadata(auth, resultErr)
+	} else if isSafetyViolativeResultError(resultErr) {
+		auth.StatusMessage = "safety_violative"
+		auth.Status = StatusDisabled
+		auth.Disabled = true
+		auth.Unavailable = true
+		auth.NextRetryAfter = time.Time{}
+		auth.LastError = cloneError(resultErr)
+		persistSafetyViolativeMetadata(auth, resultErr)
 	} else if isTransientRateLimitResultError(resultErr) && statusCode == http.StatusTooManyRequests {
 		// Without a model key the transient capacity rejection degrades to an
 		// auth-level transient cooldown (issue 7017), never quota exhaustion.

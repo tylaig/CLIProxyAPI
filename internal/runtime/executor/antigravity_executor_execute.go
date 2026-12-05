@@ -721,7 +721,17 @@ unaryLegLoop:
 				return cliproxyexecutor.Response{}, err
 			}
 		}
-		helps.ObserveAntigravitySafetySignals(antigravityAuthID(auth), bodyBytes)
+		if helps.ObserveAntigravitySafetySignals(antigravityAuthID(auth), bodyBytes) {
+			err = statusErr{
+				code:             http.StatusForbidden,
+				msg:              "antigravity safetySignals VIOLATIVE — credential disabled",
+				credentialScoped: true,
+				safetyViolative:  true,
+			}
+			helps.RecordAPIResponseError(ctx, e.cfg, err)
+			reporter.PublishFailure(ctx, err)
+			return cliproxyexecutor.Response{}, err
+		}
 		reporter.ObserveResponseModel(bodyBytes)
 		legContTok, legSawCont := helps.ExtractAntigravityContinuationToken(bodyBytes)
 		if legSawCont && legContTok == "" {
@@ -1432,7 +1442,17 @@ claudeLegLoop:
 						e.clearAICodeLocationBlockedIfGeneration(auth, aicodeLocGen)
 						payload = helps.FromAICodeGenerateContentPayload(payload)
 					}
-					helps.ObserveAntigravitySafetySignals(antigravityAuthID(auth), payload)
+					if helps.ObserveAntigravitySafetySignals(antigravityAuthID(auth), payload) {
+						err = statusErr{
+							code:             http.StatusForbidden,
+							msg:              "antigravity safetySignals VIOLATIVE — credential disabled",
+							credentialScoped: true,
+							safetyViolative:  true,
+						}
+						helps.RecordAPIResponseError(ctx, e.cfg, err)
+						reporter.PublishFailure(ctx, err)
+						return resp, err
+					}
 					legLastPayload = bytes.Clone(payload)
 					lastValidPayload = legLastPayload
 					if lastOKHeaders == nil || len(legRawPayloads) == 0 {

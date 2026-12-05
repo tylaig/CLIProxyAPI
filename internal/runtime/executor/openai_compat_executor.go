@@ -1407,6 +1407,7 @@ type statusErr struct {
 	transientRateLimit           bool
 	transientTransport           bool
 	tosViolation                 bool
+	safetyViolative              bool
 	validationRequired           bool
 	tosPoolPaused                bool
 	aicodeScopeMissing           bool
@@ -1449,6 +1450,11 @@ func (e statusErr) IsTransientRateLimit() bool { return e.transientRateLimit }
 // than cool it, so sibling credentials are not hammered during a sweep.
 func (e statusErr) IsTerminalTOSViolation() bool { return e.tosViolation }
 
+// IsTerminalSafetyViolative marks a hard-stop after Antigravity metadata
+// safetySignals reported VIOLATIVE. The conductor must deactivate the
+// credential before a full TOS_VIOLATION ban lands.
+func (e statusErr) IsTerminalSafetyViolative() bool { return e.safetyViolative }
+
 // IsAntigravityTOSPoolPaused marks the local protective 503 error returned
 // while the Antigravity pool is paused after a TOS_VIOLATION.
 func (e statusErr) IsAntigravityTOSPoolPaused() bool { return e.tosPoolPaused }
@@ -1472,6 +1478,9 @@ func (e statusErr) TOSAppealMetadata() map[string]string {
 func (e statusErr) ErrorCode() string {
 	if e.tosViolation {
 		return "tos_violation"
+	}
+	if e.safetyViolative {
+		return "safety_violative"
 	}
 	if e.validationRequired {
 		return "validation_required"

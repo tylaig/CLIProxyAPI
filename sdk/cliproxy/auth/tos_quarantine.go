@@ -23,6 +23,17 @@ func (m *Manager) antigravityQuarantineOnTOSEnabled() bool {
 	return *cfg.Antigravity.QuarantineOnTOS
 }
 
+func (m *Manager) antigravityQuarantineOnViolativeEnabled() bool {
+	if m == nil {
+		return true
+	}
+	cfg, _ := m.runtimeConfig.Load().(*internalconfig.Config)
+	if cfg == nil || cfg.Antigravity.QuarantineOnViolative == nil {
+		return true
+	}
+	return *cfg.Antigravity.QuarantineOnViolative
+}
+
 // quarantineTOSAuthFile moves a file-backed Antigravity credential into
 // <authDir>/quarantine/ after a durable TOS persist so the watcher stops
 // loading it on the next scan. No-op for runtime-only credentials.
@@ -34,6 +45,28 @@ func (m *Manager) quarantineTOSAuthFile(auth *Auth) {
 		return
 	}
 	if !hasAntigravityTOSViolation(auth) {
+		return
+	}
+	m.moveAuthFileToQuarantine(auth, "TOS_VIOLATION")
+}
+
+// quarantineViolativeAuthFile moves a file-backed Antigravity credential into
+// <authDir>/quarantine/ after a safetySignals VIOLATIVE hard-stop.
+func (m *Manager) quarantineViolativeAuthFile(auth *Auth) {
+	if m == nil || auth == nil || !m.antigravityQuarantineOnViolativeEnabled() {
+		return
+	}
+	if !strings.EqualFold(strings.TrimSpace(auth.Provider), "antigravity") {
+		return
+	}
+	if !hasAntigravitySafetyViolative(auth) {
+		return
+	}
+	m.moveAuthFileToQuarantine(auth, "SAFETY_VIOLATIVE")
+}
+
+func (m *Manager) moveAuthFileToQuarantine(auth *Auth, reason string) {
+	if m == nil || auth == nil {
 		return
 	}
 	src := strings.TrimSpace(authAttribute(auth, AttributePath))
@@ -49,7 +82,7 @@ func (m *Manager) quarantineTOSAuthFile(auth *Auth) {
 	dstDir := filepath.Join(filepath.Dir(src), tosQuarantineDirName)
 	if errMkdir := os.MkdirAll(dstDir, 0o700); errMkdir != nil {
 		log.WithFields(log.Fields{"auth_id": auth.ID, "provider": auth.Provider, "path": src}).
-			Warnf("tos quarantine: create dir failed: %v", errMkdir)
+			Warnf("auth quarantine: create dir failed: %v", errMkdir)
 		return
 	}
 	dst := filepath.Join(dstDir, filepath.Base(src))
@@ -57,7 +90,7 @@ func (m *Manager) quarantineTOSAuthFile(auth *Auth) {
 		// Fallback copy+remove when rename crosses devices.
 		if errCopy := copyFileForQuarantine(src, dst); errCopy != nil {
 			log.WithFields(log.Fields{"auth_id": auth.ID, "provider": auth.Provider, "path": src}).
-				Warnf("tos quarantine: move failed: %v", errRename)
+				Warnf("auth quarantine: move failed: %v", errRename)
 			return
 		}
 		_ = os.Remove(src)
@@ -73,8 +106,9 @@ func (m *Manager) quarantineTOSAuthFile(auth *Auth) {
 	}
 	auth.Metadata["quarantined"] = true
 	auth.Metadata["quarantine_path"] = dst
-	log.WithFields(log.Fields{"auth_id": auth.ID, "provider": auth.Provider, "from": src, "to": dst}).
-		Warn("antigravity credential quarantined after TOS_VIOLATION")
+	auth.Metadata["quarantine_reason"] = reason
+	log.WithFields(log.Fields{"auth_id": auth.ID, "provider": auth.Provider, "from": src, "to": dst, "reason": reason}).
+		Warnf("antigravity credential quarantined after %s", reason)
 }
 
 func isPathUnderQuarantine(path string) bool {

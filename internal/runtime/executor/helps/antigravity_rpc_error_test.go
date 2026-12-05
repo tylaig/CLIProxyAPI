@@ -1337,7 +1337,7 @@ func TestObserveAntigravitySafetySignalsProtoWireShapes(t *testing.T) {
 				wantAuthID = "auth-proto-test"
 			}
 
-			ObserveAntigravitySafetySignals(authID, raw)
+			gotViolative := ObserveAntigravitySafetySignals(authID, raw)
 			if !bytes.Equal(raw, orig) {
 				t.Fatal("ObserveAntigravitySafetySignals mutated input payload")
 			}
@@ -1349,10 +1349,16 @@ func TestObserveAntigravitySafetySignalsProtoWireShapes(t *testing.T) {
 			}
 			joined := strings.Join(msgs, "\n")
 			if tc.wantNoWarn {
+				if gotViolative {
+					t.Fatal("ObserveAntigravitySafetySignals returned true, want false for non-violative payload")
+				}
 				if len(records) != 0 {
 					t.Fatalf("expected zero warnings, got: %v", msgs)
 				}
 				return
+			}
+			if !gotViolative {
+				t.Fatal("ObserveAntigravitySafetySignals returned false, want true for VIOLATIVE payload")
 			}
 			if tc.wantCount > 0 && len(records) != tc.wantCount {
 				t.Fatalf("warning count = %d, want %d; msgs=%v", len(records), tc.wantCount, msgs)
